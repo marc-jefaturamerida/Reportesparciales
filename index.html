@@ -1,49 +1,139 @@
-<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Prueba de transcripción F2F</title>
-<style>*{box-sizing:border-box}body{margin:0;background:#eef3f8;color:#182d44;font:16px system-ui,sans-serif}main{max-width:620px;margin:auto;padding:20px}header{margin:12px 0 22px}small{color:#45617c;font-weight:650}h1{font-size:29px;margin:8px 0}h2{font-size:20px;margin:0 0 10px}p{line-height:1.5;margin:8px 0 16px}section{background:white;border:1px solid #dbe4ee;border-radius:15px;padding:20px;margin:15px 0}button{display:block;width:100%;min-height:48px;border:0;border-radius:9px;background:#173f69;color:white;font:600 16px system-ui;padding:12px;margin:8px 0}button.secondary{background:#e8eef4;color:#173f69}button:disabled{opacity:.45;cursor:default}progress{width:100%;height:15px;accent-color:#217854}textarea{width:100%;font:inherit;padding:12px;min-height:115px;border-radius:8px;border:1px solid #b9c8d8}.status{border-radius:8px;background:#edf2f7;padding:12px;overflow-wrap:anywhere}.ok{background:#eaf7ee;color:#166534}.bad{background:#fff0ef;color:#9d2828}audio{width:100%}.hint{font-size:14px;color:#53687c}label{font-weight:600;display:block;margin-bottom:8px}</style></head><body><main><header><small>CONTROL OPERATIVO · F2F</small><h1>Transcripción de voz</h1><p>Prueba de reconocimiento local en español. Usa una frase ficticia, no datos personales.</p></header>
-<section><h2>Preparar reconocimiento</h2><p>La primera carga descarga un modelo de voz y sus componentes (puede superar los 100 MB). Requiere internet y puede tardar varios minutos.</p><button id="load">Preparar modelo de voz</button><progress id="progress" max="100" value="0"></progress><div class="status" id="loadStatus" role="status">Esperando inicio</div><p class="hint">El modelo se descarga desde Hugging Face y jsDelivr; el reconocimiento se ejecuta en la tablet. No enviamos las grabaciones a un servicio de transcripción.</p></section>
-<section><h2>Grabar y transcribir</h2><p>Di: «Estoy realizando una entrevista para supervisor de ventas».</p><button id="start" disabled>Grabar mi respuesta</button><button id="stop" class="secondary" disabled>Detener grabación</button><div id="recordStatus" class="status" role="status">Carga primero el modelo.</div><audio id="audio" controls hidden></audio><button id="retry" class="secondary" disabled>Transcribir de nuevo</button><label for="out">Texto reconocido</label><textarea id="out" placeholder="Aquí aparecerá la respuesta" readonly></textarea><button id="copy" class="secondary" disabled>Copiar diagnóstico</button><div id="copyStatus" class="hint" role="status"></div></section><p class="hint">La prueba no guarda grabaciones o respuestas de forma permanente. El navegador puede almacenar en caché el modelo. En una tablet con poca memoria, la carga o la transcripción podrían fallar.</p></main>
-<script>
-const $=id=>document.getElementById(id);
-const state=(id,msg,kind='')=>{let e=$(id);e.className='status '+kind;e.textContent=msg};
-let model=null,stream,rec,parts=[],blob=null,url=null,timer=null,busy=false,maxSec=15,ac=null;
-$('load').onclick=async()=>{
- $('load').disabled=true;$('progress').removeAttribute('value');state('loadStatus','Cargando motor de reconocimiento…');
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Entrevista F2F | Dictado local</title><style>*{box-sizing:border-box}body{margin:0;background:#eef1f5;color:#172435;font:15px system-ui,sans-serif}main{max-width:900px;margin:auto;padding:20px}header,section{background:white;border:1px solid #dce2e9;border-radius:14px;padding:22px;margin-bottom:16px}header{border-top:5px solid #183d64}h1{font-size:25px;margin:8px 0}h2{font-size:19px;margin:0 0 16px}p{line-height:1.5}small{color:#627184}label{display:block;font-weight:600;margin:12px 0 6px}input,textarea,select{width:100%;font:inherit;padding:10px;border:1px solid #c9d2dd;border-radius:8px;background:white;color:inherit}textarea{min-height:65px;resize:vertical}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.question{margin:16px 0}.score{font-size:36px;font-weight:750;color:#183d64}progress{width:100%;height:14px;accent-color:#183d64}.actions{display:flex;gap:8px;flex-wrap:wrap}button{font:inherit;font-weight:600;border:0;border-radius:8px;padding:12px 16px;background:#183d64;color:white;cursor:pointer}button.secondary{background:#e5ebf2;color:#183d64}.metric{background:#f1f5f9;padding:12px;border-radius:8px}.metric b{display:block;font-size:24px}.criterion{display:grid;grid-template-columns:1fr 130px;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid #e5e9ef}@media(max-width:540px){main{padding:10px}header,section{padding:15px}.grid{grid-template-columns:1fr}.criterion{grid-template-columns:1fr 105px}}@media print{body{background:white}main{padding:0;max-width:none}header,section{border:0;padding:8px;margin:0 0 12px}.actions{display:none}.question,.criterion,.metric{break-inside:avoid}textarea{overflow:visible;resize:none}h2{break-after:avoid}} .voicebar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px}.voicebar label{margin:0;display:flex;align-items:center;gap:8px}.voicebar input{width:auto}.voicewrap{display:flex;gap:6px;align-items:flex-start}.voicewrap button{padding:10px;flex:none}.voicewrap button[aria-pressed=true]{background:#a32335}@media print{.voicebar,.voicewrap button{display:none!important}.voicewrap{display:block}} .voicebar{border-top:1px solid #dce2e9;padding-top:14px;display:grid;grid-template-columns:1fr;gap:9px}.voicebar small{line-height:1.45}.voicebar input{width:18px;height:18px;accent-color:#183d64}.voicewrap button{min-height:44px;min-width:64px;font-size:14px}.voicewrap button:disabled{opacity:.45;cursor:default}.voicewrap.recording textarea,.voicewrap.recording input{border:2px solid #b32636}.voicewrap.processing textarea,.voicewrap.processing input{border:2px solid #2563aa}.voiceDock{position:fixed;bottom:12px;left:12px;right:12px;max-width:870px;margin:auto;z-index:10;background:#173d64;color:white;border:1px solid #45698a;border-radius:14px;padding:12px;display:flex;gap:9px;align-items:center;box-shadow:0 5px 28px #132d4260}.voiceDock[hidden],.voiceDock button[hidden]{display:none}.voiceDock div{flex:1;min-width:0}.voiceDock strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}.voiceDock span{display:block;font-size:14px;line-height:1.4;margin-top:3px}.voiceDock button{background:#fff;color:#183d64;flex:none;padding:10px 12px}.voiceDock #stopVoice{background:#bd3440;color:white}.voiceDock button:disabled{opacity:.5}.voiceDock button.secondary{background:#dae5f3}.voicewrap textarea{min-height:90px}body:has(.voiceDock:not([hidden])) main{padding-bottom:125px}@media print{.voiceDock,.voicebar,.voicewrap button{display:none!important}}@media(max-width:520px){.voiceDock{flex-wrap:wrap}.voiceDock div{flex-basis:100%}} </style></head><body><main><header><small>CONTROL OPERATIVO · SELECCIÓN DE PERSONAL</small><h1>Entrevista de supervisor de ventas F2F</h1><p>INVEX · Evaluación de competencias comerciales y operativas</p><div class="grid"><div><label for="candidate">Candidato(a)</label><input id="candidate" placeholder="Nombre completo"></div><div><label for="date">Fecha</label><input id="date" type="date"></div><div><label for="interviewer">Entrevistador</label><input id="interviewer"></div><div><label for="module">Módulo / sucursal</label><input id="module"></div></div><div class="voicebar"><strong>Dictado de voz local</strong><button type="button" id="loadVoice">Preparar modelo de voz</button><progress id="voiceProgress" max="100" value="0" aria-label="Carga del modelo de voz"></progress><small id="loadStatus" role="status">Prepara el modelo para comenzar a dictar.</small><label><input type="checkbox" id="autoVoice" checked> Grabar automáticamente al tocar un campo</label><small>La primera carga requiere internet y puede superar los 100 MB. El audio se procesa en esta tablet; no se envía a un servidor de transcripción. Desactiva el dictado automático para escribir y corregir normalmente.</small></div></header><div id="questions"></div><section><h2>05 · Caso práctico</h2><div class="grid"><div class="metric">Meta semanal<b>25</b></div><div class="metric">Ventas al jueves<b>8 / 25</b></div><div class="metric">Cumplimiento<b>32%</b></div><div class="metric">Ventas faltantes<b>17</b></div></div><p>Un promotor experimentado con baja productividad, un nuevo ingreso, una vacante y dos incidencias de calidad pendientes.</p><label for="case">¿Qué acciones ejecutarías durante las próximas 72 horas para recuperar el resultado?</label><textarea id="case"></textarea><label for="roleplay">Simulación: aborda a un cliente que no desea contratar una tarjeta. Observaciones del entrevistador:</label><textarea id="roleplay"></textarea><label for="floor">¿Estás dispuesto(a) a prospectar y vender personalmente para enseñar a tu equipo?</label><textarea id="floor"></textarea></section><section><h2>06 · Evaluación ponderada</h2><small>1 = insuficiente · 2 = básico · 3 = aceptable · 4 = sólido · 5 = sobresaliente. Calificar con evidencia de la entrevista.</small><div id="criteria"></div><p class="score" id="score">0 / 100</p><progress id="progress" max="100" value="0"></progress><p id="status" aria-live="polite">Sin evaluar</p><label for="strengths">Fortalezas</label><textarea id="strengths"></textarea><label for="risks">Áreas de oportunidad y aspectos por verificar</label><textarea id="risks"></textarea><label for="decision">Recomendación del entrevistador</label><select id="decision"><option value="">Pendiente</option><option>Avanzar a siguiente etapa</option><option>Requiere validación adicional</option><option>No avanzar</option></select><label for="notes">Justificación y observaciones finales</label><textarea id="notes"></textarea><p><small>Instrumento propuesto de evaluación, no oficial de INVEX. La puntuación no determina automáticamente la contratación.</small></p><div class="actions"><button onclick="downloadPDF()">Descargar informe PDF</button><button class="secondary" onclick="printReport()">Imprimir</button><button class="secondary" onclick="exportReport()">Exportar evaluación TXT</button><button class="secondary" onclick="resetAll()">Nueva entrevista</button></div><p><small>Los datos permanecen en esta página mientras esté abierta. Exporta antes de cerrarla. El dictado puede cometer errores: revisa el texto antes de generar el informe.</small></p></section></main><aside class="voiceDock" id="voiceDock" hidden aria-label="Control de dictado"><div><strong id="voiceField">Dictado</strong><span id="voiceStatus" role="status" aria-live="polite">Preparado</span></div><button type="button" id="stopVoice">Detener</button><button type="button" id="retryVoice" class="secondary" hidden>Reintentar</button><button type="button" id="hideVoice" class="secondary" hidden>Cerrar</button></aside><script>
+const groups=[['Experiencia y adaptación',['¿Por qué te interesa esta posición de supervisión?','¿Qué expectativas tienes a corto y largo plazo?','¿Cuándo fue la última vez que realizaste una venta directamente?','¿Qué experiencia tienes en productos financieros o tarjetas de crédito?','Describe un logro comercial cuantificable de tu trayectoria. ¿Cómo lo conseguiste y mediste?']],['Liderazgo y manejo de personal',['¿Cómo actuarías con un promotor con buena actitud pero sin resultados?','¿Qué harías con tu mejor vendedor si incumple procesos?','¿Cómo manejarías a un colaborador que promete mejorar pero no cambia?','¿Cómo capacitarías a un nuevo ingreso sin experiencia?','Describe una decisión difícil respecto a un colaborador.']],['Estrategia comercial y trabajo en piso',['¿Cómo organizarías tu jornada en un módulo de tarjetas dentro de Sam’s Club?','¿Qué indicadores revisarías diariamente?','Si a las cuatro de la tarde no hay ventas, ¿qué harías inmediatamente?','¿Cómo enseñarías a abordar a un cliente que no está interesado?','¿Cómo garantizarías la continuidad ante faltas o bajas?']],['Calidad y disciplina operativa',['¿Cómo equilibras la meta comercial y la calidad de las ventas?','¿Qué harías si un promotor proporciona información incorrecta para cerrar una venta?','¿Cómo garantizarías el registro correcto y oportuno de las ventas?','¿Cómo darías seguimiento a incidencias, inventario y compromisos?']]];const criteria=[['Liderazgo y manejo de personal',20],['Capacidad comercial F2F',25],['Resolución de problemas',15],['Capacitación y desarrollo',15],['Calidad y disciplina operativa',15],['Motivación y adaptación',10]];const $=id=>document.getElementById(id);groups.forEach(([title,qs],i)=>{const s=document.createElement('section');s.innerHTML=`<h2>0${i+1} · ${title}</h2>`;qs.forEach((q,j)=>{const id=`q${i}_${j}`;s.insertAdjacentHTML('beforeend',`<div class="question"><label for="${id}">${j+1}. ${q}</label><textarea id="${id}" placeholder="Respuesta / observaciones"></textarea></div>`)});$('questions').append(s)});criteria.forEach(([n,w],i)=>{$('criteria').insertAdjacentHTML('beforeend',`<div class="criterion"><label for="s${i}">${n} (${w}%)</label><select id="s${i}" onchange="calculate()"><option value="">Sin evaluar</option>${[1,2,3,4,5].map(n=>`<option>${n}</option>`).join('')}</select></div>`)});function calculate(){let total=0,count=0;criteria.forEach(([n,w],i)=>{let v=Number($('s'+i).value);if(v)count++;total+=v*w/5});$('score').textContent=total.toFixed(0)+' / 100';$('progress').value=total;$('status').textContent=count===6?'Evaluación completa':`${count} de 6 criterios evaluados · resultado parcial`;};function today(){const d=new Date();$('date').value=[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}today();function resetAll(){if(active){alert('Termina el dictado antes de iniciar una nueva entrevista.');return;}if(!confirm('¿Borrar todas las respuestas? Exporta primero si necesitas conservarlas.'))return;clearRetry();$('voiceDock').hidden=true;pending=null;document.querySelectorAll('input:not([type=checkbox]),textarea,select').forEach(e=>e.value='');today();calculate();window.scrollTo(0,0)}function exportReport(){if(active){alert('Termina el dictado y espera a que aparezca el texto.');return;}if(retry&&!confirm('Hay una grabación sin transcribir. ¿Exportar de todos modos?'))return;const lines=['ENTREVISTA SUPERVISOR F2F – INVEX'];document.querySelectorAll('input:not([type=checkbox]),textarea,select').forEach(e=>{lines.push((document.querySelector(`label[for="${e.id}"]`)?.textContent||e.id)+': '+(e.value||'Sin responder'))});lines.push('Resultado: '+$('score').textContent,$('status').textContent);const url=URL.createObjectURL(new Blob([lines.join('\n\n')],{type:'text/plain;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='evaluacion_f2f.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}window.addEventListener('beforeprint',()=>document.querySelectorAll('textarea').forEach(e=>{e.style.height='auto';e.style.height=e.scrollHeight+4+'px'}));
+
+let model=null,loading=false,active=null,pending=null,retry=null;
+const fieldButtons=new Map(), MAX_SECONDS=30;
+const capable=!!(window.isSecureContext&&navigator.mediaDevices?.getUserMedia&&window.MediaRecorder);
+function setStatus(message){$('voiceStatus').textContent=message;}
+function fieldName(field){return document.querySelector('label[for="'+field.id+'"]')?.textContent||field.id;}
+function showDock(field,message){$('voiceDock').hidden=false;$('voiceField').textContent=fieldName(field);setStatus(message);$('hideVoice').hidden=true;}
+function clearRetry(){retry=null;$('retryVoice').hidden=true;}
+function controls(){
+ const ready=!!model;
+ fieldButtons.forEach((button,field)=>{
+  button.disabled=!ready;
+  field.setAttribute('inputmode',ready&&$('autoVoice').checked?'none':'text');
+ });
+}
+$('loadVoice').onclick=async()=>{
+ if(model||loading||!capable)return;
+ loading=true;$('loadVoice').disabled=true;$('voiceProgress').removeAttribute('value');$('loadStatus').textContent='Cargando motor de reconocimiento…';
  try{
   const {pipeline,env}=await import('https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2');
   env.allowLocalModels=false;env.useBrowserCache=true;
   if(env.backends?.onnx?.wasm)env.backends.onnx.wasm.numThreads=1;
   model=await pipeline('automatic-speech-recognition','Xenova/whisper-tiny',{quantized:true,progress_callback:p=>{
-   if(p.status==='progress'){ $('progress').value=Math.max(0,Math.min(100,Number(p.progress)||0));state('loadStatus','Descargando '+(p.file||'modelo')+' · '+Math.round(Number(p.progress)||0)+'%');}
-   else if(p.status==='initiate'){state('loadStatus','Preparando '+(p.file||'archivos')+'…');}
-   else if(p.status==='ready'){state('loadStatus','Inicializando modelo…');}
+   if(p.status==='progress'){$('voiceProgress').value=Math.max(0,Math.min(100,Number(p.progress)||0));$('loadStatus').textContent='Descargando '+(p.file||'modelo')+' · '+Math.round(Number(p.progress)||0)+'%';}
+   else if(p.status==='initiate')$('loadStatus').textContent='Preparando '+(p.file||'archivos')+'…';
+   else if(p.status==='ready')$('loadStatus').textContent='Inicializando modelo…';
   }});
-  $('progress').value=100;state('loadStatus','Modelo listo. Puedes grabar una frase.','ok');$('start').disabled=false;state('recordStatus','Esperando grabación.');$('copy').disabled=false;
- }catch(e){$('load').disabled=false;$('progress').value=0;state('loadStatus','No se pudo cargar el modelo: '+(e.message||e),'bad');$('copy').disabled=false;}
+  $('voiceProgress').value=100;$('loadStatus').textContent='Modelo listo. Toca un campo y habla.';$('loadVoice').textContent='Modelo preparado';controls();
+ }catch(e){$('loadVoice').disabled=false;$('voiceProgress').value=0;$('loadStatus').textContent='No se pudo cargar el modelo: '+(e.message||e);}
+ finally{loading=false;}
 };
-function stop(){clearTimeout(timer);$('stop').disabled=true;if(rec&&rec.state!=='inactive')rec.stop();}
-function closeStream(){stream?.getTracks().forEach(t=>t.stop());stream=null;}
-$('start').onclick=async()=>{
- if(!model||busy)return;busy=true;$('start').disabled=true;$('retry').disabled=true;$('out').value='';state('recordStatus','Solicitando micrófono…');$('audio').hidden=true;
- try{
-  stream=await navigator.mediaDevices.getUserMedia({audio:true});parts=[];blob=null;if(url){URL.revokeObjectURL(url);url=null;}
-  rec=new MediaRecorder(stream);rec.ondataavailable=e=>{if(e.data.size)parts.push(e.data)};
-  rec.onstop=async()=>{closeStream();blob=new Blob(parts,{type:rec.mimeType||parts[0]?.type||'audio/webm'});if(!blob.size){state('recordStatus','No se recibió audio. Intenta nuevamente.','bad');busy=false;$('start').disabled=false;return}
-   url=URL.createObjectURL(blob);$('audio').src=url;$('audio').hidden=false;await transcribe()};
-  rec.onerror=e=>{clearTimeout(timer);closeStream();busy=false;$('start').disabled=false;$('stop').disabled=true;state('recordStatus','Error de grabación: '+(e.error?.message||'desconocido'),'bad')};
-  rec.start();$('stop').disabled=false;state('recordStatus','Grabando… Habla ahora. Máximo '+maxSec+' segundos.','ok');timer=setTimeout(stop,maxSec*1000);
- }catch(e){closeStream();busy=false;$('start').disabled=false;state('recordStatus','No se pudo grabar: '+e.name+' '+e.message,'bad');}
-};
-$('stop').onclick=stop;
-async function transcribe(){
- busy=true;$('start').disabled=true;$('retry').disabled=true;state('recordStatus','Convirtiendo la grabación a texto. Espera, puede tardar…');
- try{const AC=window.AudioContext||window.webkitAudioContext;ac=new AC();let decoded=await ac.decodeAudioData(await blob.arrayBuffer());await ac.close();ac=null;
-  const len=Math.max(1,Math.ceil(decoded.duration*16000));const Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext;const offline=new Offline(1,len,16000);let source=offline.createBufferSource();source.buffer=decoded;source.connect(offline.destination);source.start(0);let resampled=await offline.startRendering();
-  const result=await model(resampled.getChannelData(0),{language:'spanish',task:'transcribe',return_timestamps:false});
-  $('out').value=(result.text||'').trim();state('recordStatus',$('out').value?'Transcripción completada.':'No se reconoció texto. Prueba otra frase.',$('out').value?'ok':'bad');
- }catch(e){if(ac){await ac.close().catch(()=>{});ac=null;}state('recordStatus','No se pudo transcribir: '+(e.message||e),'bad')}
- finally{busy=false;$('start').disabled=false;$('retry').disabled=!blob;}
+function updateButton(session,phase){
+ const b=session.button,wrap=session.field.parentElement;b.setAttribute('aria-pressed',phase==='recording'?'true':'false');b.textContent=phase==='recording'?'Detener':phase==='processing'?'Procesando':'Grabar';
+ wrap.classList.toggle('recording',phase==='recording');wrap.classList.toggle('processing',phase==='processing');
 }
-$('retry').onclick=()=>{if(blob&&!busy)transcribe()};
-$('copy').onclick=async()=>{const t=['Modelo: '+$('loadStatus').textContent,'Grabación: '+$('recordStatus').textContent,'Texto: '+($('out').value||'Sin texto')].join('\n');try{await navigator.clipboard.writeText(t);$('copyStatus').textContent='Diagnóstico copiado.'}catch{$('copyStatus').textContent=t;$('copyStatus').style.whiteSpace='pre-line'}};
-window.addEventListener('pagehide',()=>{clearTimeout(timer);closeStream();if(url)URL.revokeObjectURL(url)});
+function closeStream(session){session.stream?.getTracks().forEach(t=>t.stop());session.stream=null;}
+function stopDictation(){
+ if(!active)return;
+ const a=active;clearTimeout(a.timer);clearInterval(a.tick);a.stopRequested=true;
+ if(a.rec?.state==='recording'){updateButton(a,'processing');a.phase='processing';$('stopVoice').disabled=true;setStatus('Finalizando grabación…');try{a.rec.stop()}catch(e){fail(a,e)}}
+ else if(a.phase==='requesting'){setStatus('Cancelando solicitud de micrófono…');$('stopVoice').disabled=true;}
+}
+function finish(session,message){
+ if(active!==session)return;
+ clearTimeout(session.timer);clearInterval(session.tick);closeStream(session);updateButton(session,'idle');active=null;
+ $('stopVoice').hidden=true;$('stopVoice').disabled=false;$('hideVoice').hidden=false;setStatus(message);
+ const next=pending;pending=null;
+ if(next&&!retry)startDictation(next.field,next.button);
+}
+function fail(session,error){
+ if(active!==session)return;
+ pending=null;finish(session,'No se pudo completar el dictado: '+(error?.message||error||'error desconocido'));
+}
+async function startDictation(field,button){
+ if(!capable||!model)return;
+ if(active){
+  if(active.field===field)return;
+  if(active.phase==='processing'){pending={field,button};setStatus('Procesando. El siguiente campo comenzará al terminar.');return;}
+  pending={field,button};stopDictation();return;
+ }
+ if(retry&&!confirm('Hay una grabación sin transcribir. ¿Descartarla e iniciar otra?'))return;
+ clearRetry();
+ const session={field,button,phase:'requesting',stream:null,rec:null,parts:[],stopRequested:false};active=session;
+ showDock(field,'Solicitando micrófono…');$('stopVoice').hidden=false;$('stopVoice').disabled=false;
+ try{
+  session.stream=await navigator.mediaDevices.getUserMedia({audio:true});
+  if(active!==session){closeStream(session);return;}
+  if(session.stopRequested){finish(session,'Grabación cancelada.');return;}
+  const rec=new MediaRecorder(session.stream);session.rec=rec;
+  rec.ondataavailable=e=>{if(e.data.size)session.parts.push(e.data)};
+  rec.onerror=e=>fail(session,e.error||new Error('Error de grabación'));
+  rec.onstop=async()=>{
+   if(active!==session)return;
+   clearTimeout(session.timer);clearInterval(session.tick);closeStream(session);
+   const blob=new Blob(session.parts,{type:rec.mimeType||session.parts[0]?.type||'audio/webm'});
+   if(!blob.size){finish(session,'No se recibió audio. Toca el campo e inténtalo de nuevo.');return;}
+   await transcribe(session,blob);
+  };
+  rec.start();session.phase='recording';updateButton(session,'recording');let began=Date.now();
+  const tick=()=>{if(active===session&&session.phase==='recording')setStatus('Grabando · '+Math.min(MAX_SECONDS,Math.floor((Date.now()-began)/1000))+' / '+MAX_SECONDS+' s. Pulsa Detener cuando termines.')};
+  tick();session.tick=setInterval(tick,500);session.timer=setTimeout(stopDictation,MAX_SECONDS*1000);
+ }catch(e){fail(session,e)}
+}
+async function transcribe(session,blob){
+ session.phase='processing';updateButton(session,'processing');$('stopVoice').hidden=true;setStatus('Convirtiendo voz en texto. Espera…');
+ let ac=null;
+ try{
+  const AC=window.AudioContext||window.webkitAudioContext;ac=new AC();
+  const decoded=await ac.decodeAudioData(await blob.arrayBuffer());await ac.close();ac=null;
+  const Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext;
+  const offline=new Offline(1,Math.max(1,Math.ceil(decoded.duration*16000)),16000);
+  const source=offline.createBufferSource();source.buffer=decoded;source.connect(offline.destination);source.start(0);
+  const samples=(await offline.startRendering()).getChannelData(0);
+  const result=await model(samples,{language:'spanish',task:'transcribe',return_timestamps:false});
+  if(active!==session)return;
+  const text=(result.text||'').trim();
+  if(!text)throw new Error('No se reconoció texto.');
+  session.field.value+=(session.field.value&&!/\s$/.test(session.field.value)?' ':'')+text;
+  session.field.dispatchEvent(new Event('input',{bubbles:true}));
+  clearRetry();finish(session,'Texto agregado. Revisa la respuesta; puedes grabar otra parte.');
+ }catch(e){if(ac)await ac.close().catch(()=>{});if(active!==session)return;retry={field:session.field,button:session.button,blob};$('retryVoice').hidden=false;pending=null;finish(session,'No se pudo transcribir: '+(e.message||e)+'. Puedes reintentar la misma grabación.');}
+}
+$('retryVoice').onclick=()=>{if(!retry||active)return;const item=retry;clearRetry();const session={field:item.field,button:item.button,phase:'processing'};active=session;showDock(item.field,'Reintentando transcripción…');transcribe(session,item.blob)};
+$('hideVoice').onclick=()=>{$('voiceDock').hidden=true};
+$('stopVoice').onclick=()=>{pending=null;stopDictation()};
+document.querySelectorAll('textarea,input:not([type]),input[type=text]').forEach(field=>{
+ const wrap=document.createElement('div');wrap.className='voicewrap';field.before(wrap);wrap.append(field);
+ const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent='Grabar';b.title='Iniciar o detener dictado';b.setAttribute('aria-label','Grabar respuesta de '+fieldName(field));b.setAttribute('aria-pressed','false');wrap.append(b);fieldButtons.set(field,b);
+ field.addEventListener('click',()=>{if($('autoVoice').checked&&model)startDictation(field,b)});
+ b.addEventListener('click',()=>{if(active?.field===field){if(active.phase!=='processing'){pending=null;stopDictation()}}else startDictation(field,b)});
+});
+$('autoVoice').addEventListener('change',()=>{if(!$('autoVoice').checked){pending=null;stopDictation()}controls();});
+window.addEventListener('pagehide',()=>{pending=null;if(active){clearTimeout(active.timer);clearInterval(active.tick);closeStream(active)}clearRetry()});
+function printReport(){if(active){alert('Termina el dictado antes de imprimir.');return;}if(retry&&!confirm('Hay una grabación sin transcribir. ¿Imprimir de todos modos?'))return;print()}
+if(!capable){$('autoVoice').checked=false;$('autoVoice').disabled=true;$('loadVoice').disabled=true;$('loadStatus').textContent='La grabación no está disponible. Abre la página HTTPS y revisa los permisos del micrófono.';}
+controls();
+function downloadPDF(){
+ if(active){alert('Termina el dictado y espera a que aparezca el texto antes de descargar el informe.');return;}
+ if(retry&&!confirm('Hay una grabación sin transcribir. ¿Descargar de todos modos?'))return;
+ calculate();
+ const pages=[];let ops=[],y=0;
+ const esc=s=>Array.from(String(s).replace(/[\u2018\u2019]/g,"'").replace(/[\u201c\u201d]/g,'"').replace(/[\u2013\u2014]/g,'-').replace(/\u2026/g,'...')).map(c=>{let n=c.charCodeAt(0);return n>255?'?':n<32?' ':n>126?'\\'+n.toString(8).padStart(3,'0'):'\\()'.includes(c)?'\\'+c:c}).join('');
+ function line(t,x,yy,size=10,bold=false,color='0.12 0.17 0.23'){ops.push(`${color} rg BT /${bold?'F2':'F1'} ${size} Tf 1 0 0 1 ${x} ${yy} Tm (${esc(t)}) Tj ET`)}
+ function page(){if(ops.length)pages.push(ops);ops=[];ops.push('0.10 0.24 0.39 rg 0 735 612 57 re f');line('CONTROL OPERATIVO  /  SELECCION DE PERSONAL',40,767,10,true,'1 1 1');line('Informe de entrevista | Supervisor F2F - INVEX',40,747,16,true,'1 1 1');y=710;}
+ function room(h){if(y-h<48)page()}
+ function wrap(t,max){let out=[];for(const para of String(t).split(/\r?\n/)){let row='';for(const word of para.split(/\s+/)){let chunks=word.match(new RegExp('.{1,'+max+'}','gu'))||[''];for(const w of chunks){if(row&&row.length+1+w.length>max){out.push(row);row=''}row+=(row?' ':'')+w;}}out.push(row)}return out;}
+ function paragraph(t,bold=false){for(const l of wrap(t,bold?78:88)){room(15);line(l,40,y,bold?10:10,bold);y-=15;}}
+ function heading(t){room(48);y-=8;ops.push(`0.90 0.93 0.96 rg 36 ${y-7} 540 23 re f`);line(t,43,y,12,true);y-=29;}
+ function field(label,value){room(45);paragraph(label,true);paragraph(value||'Sin responder');y-=8;}
+ page();heading('Datos de la entrevista');for(const [id,label] of [['candidate','Candidato(a)'],['date','Fecha'],['interviewer','Entrevistador'],['module','Módulo / sucursal']])field(label,$(id).value);
+ heading('Resumen de evaluación');field('Resultado',$('score').textContent+' | '+$('status').textContent);field('Recomendación',$('decision').value||'Pendiente');criteria.forEach(([n,w],i)=>field(n+' ('+w+'%)',$('s'+i).value?$('s'+i).value+'/5':'Sin evaluar'));field('Fortalezas',$('strengths').value);field('Áreas de oportunidad',$('risks').value);field('Justificación y observaciones',$('notes').value);
+ groups.forEach(([title,qs],i)=>{heading(title);qs.forEach((q,j)=>field((j+1)+'. '+q,$(`q${i}_${j}`).value))});heading('Caso práctico y simulación');paragraph('Meta: 25 | Ventas al jueves: 8 | Cumplimiento: 32% | Faltantes: 17');paragraph('Un promotor experimentado con baja productividad, un nuevo ingreso, una vacante y dos incidencias pendientes.');for(const id of ['case','roleplay','floor'])field(document.querySelector(`label[for="${id}"]`).textContent,$(id).value);paragraph('Instrumento propuesto, no oficial de INVEX. La puntuación no determina automáticamente la contratación.');pages.push(ops);
+ const objs=['','<< /Type /Catalog /Pages 2 0 R >>','','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>'];const kids=[];
+ pages.forEach((p,i)=>{const pid=objs.length; kids.push(pid+' 0 R');const stream=p.join('\n')+`\n0.4 0.45 0.5 rg BT /F1 9 Tf 40 25 Td (Confidencial - Evaluacion de personal) Tj ET BT /F1 9 Tf 510 25 Td (${i+1} / ${pages.length}) Tj ET\n`;objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${pid+1} 0 R >>`,`<< /Length ${stream.length} >>\nstream\n${stream}endstream`)});objs[2]=`<< /Type /Pages /Count ${pages.length} /Kids [${kids.join(' ')}] >>`;let pdf='%PDF-1.4\n',offsets=[0];for(let i=1;i<objs.length;i++){offsets.push(pdf.length);pdf+=`${i} 0 obj\n${objs[i]}\nendobj\n`;}const xref=pdf.length;pdf+=`xref\n0 ${objs.length}\n0000000000 65535 f \n`+offsets.slice(1).map(n=>String(n).padStart(10,'0')+' 00000 n \n').join('')+`trailer\n<< /Size ${objs.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+ const url=URL.createObjectURL(new Blob([pdf],{type:'application/pdf'}));const a=document.createElement('a');a.href=url;a.download='Informe_F2F_'+($('candidate').value.trim().replace(/[^\p{L}\p{N}]+/gu,'_')||'Candidato')+'.pdf';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
 </script></body></html>
